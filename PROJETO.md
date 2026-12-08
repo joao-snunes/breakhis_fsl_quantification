@@ -312,6 +312,7 @@ seen com 20% dos pacientes por etapa, mínimo de 2):
 | D55 | Auditoria dos episódios | Pacientes de cada papel (support/query) em cada episódio, por classe e com o número de imagens, em `.csv.gz` (uma vez por episódio: não depende do backbone) | [DECIDIDO] |
 | D56 | Configuração da avaliação | `config.json` próprio da avaliação (commit, dispositivo, constantes da adaptação e melhor época/HM de cada treino) | [DECIDIDO] |
 | D57 | Execuções pesadas | Testes lentos, treinos e avaliações rodam no Windows (RX 7600) via `ssh win`, a partir da sessão do Mac, **só com autorização explícita do aluno** a cada vez | [DECIDIDO] |
+| D58 | Curva de overfitting (pedido do orientador) | Rodada de diagnóstico separada da grade: os 40 treinos com **80 épocas fixas, sem early stopping** (`scripts/run_curvas.py` → `results/train_curvas/`), sem avaliação no mtst. Cada época grava `auc_mtrn` e `auc_mval_seen` (AUC micro da cabeça de 4 saídas nas imagens do mtrn e nas seen da mval: mesma métrica nos dois conjuntos). Com early stopping a curva acabaria cedo (divisão por paciente: melhor época mediana 1). 80 cobre a época mais tardia escolhida na grade (63) e o treino mais longo (73), a ~18 h contra ~30 h com 150. O método continua com paciência 10 e até 150 épocas, e os resultados do mtst continuam os da grade. A mesma curva mostra qual época cada paciência escolheria (P9) | [DECIDIDO] |
 
 ---
 
@@ -678,6 +679,8 @@ passo sobe para 78 s. Daí a D42 (limite de memória) e a D43 (micro-lotes).
 | P5 | ~~Anomalias nos IDs de paciente~~ | Resolvida: D19 a D22 (seção 4.2) | — |
 | P6 | Agregação entre sementes | Escolher a forma de IC entre sementes | Média ± desvio padrão das sementes, mais o IC dos episódios |
 | P7 | Decomposição V1/V2 | A subtração P-IMG − P-MIX não isola o V2 (seção 6.2, correção após o piloto). Decidir na Etapa 9 | V2 por meta × ImageNet; V1 controlando frac_V1 |
+| P8 | Teste estatístico (pedido do orientador) | Unidade independente = **semente** (5): episódios reaproveitam pacientes, e as 4 magnificações de uma semente têm os mesmos pacientes no mtst (D24). Wilcoxon, sinal e permutação ficam de fora: com 5 pares, o menor p possível é 0,0625. Opções explicadas no vault (`conceitos/testes-estatisticos.md`) | Modelo linear misto `HM ~ protocolo × k × backbone + magnificação + (1 \| semente/magnificação)` (jamovi/GAMLj, com contraprova no `statsmodels`), contrastes com Holm; t pareado por semente como conferência; reportar d_z, IC e "20 de 20 rodadas" |
+| P9 | Paciência do early stopping | 5 treinos por paciente pararam com a mval ainda subindo. Responder com as curvas da D58 | Manter a paciência 10 do artigo se as curvas não mostrarem ganho depois da parada |
 
 ---
 
@@ -778,6 +781,10 @@ Em quatro passos, com revisão entre eles (D40):
   HM em P-IMG, P-MIX e P-PAC, Δ_total, Δ_V1, Δ_V2, Δ%); gráfico HM × k-shot (uma
   linha por protocolo, um painel por magnificação, no estilo da Fig. 6 do artigo);
   a mesma análise com a acurácia balanceada por paciente; e a exposição × AUC no P-IMG.
+- **Pedidos do orientador (dez/2026):** (1) comparativo do backbone meta no P-IMG; a leitura
+  "meta × ImageNet no P-IMG" já está no notebook (+16,7 / +11,6 / +7,9, ganho em 20 de 20
+  rodadas), falta o gráfico e confirmar a leitura; (2) teste estatístico (P8); (3) curva de
+  AUC mtrn × mval para conferir overfitting (D58).
 
 ### Etapa 10: Escrita (em paralelo a partir da Etapa 5)
 - Metodologia (quando a Etapa 5 estabilizar) → resultados (Etapa 9) → introdução e
@@ -824,6 +831,10 @@ Em quatro passos, com revisão entre eles (D40):
 ## 14. Perguntas para levar ao orientador
 
 1. Validação do piloto (Etapa 7) antes de rodar a grade completa.
+2. "Comparativo com backbone-meta para o P-IMG": é a diferença meta × ImageNet no P-IMG, ou
+   outra comparação?
+3. Teste estatístico: validar a semente como unidade e o modelo misto como análise principal (P8).
+4. Paciência 10 depois de ver as curvas da D58 (P9).
 
 ---
 

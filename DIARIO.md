@@ -270,3 +270,33 @@ Formato: data · o que rodou · resultado · decisão.
   divisão por paciente concentra poucos pacientes por classe em cada etapa.
 - **Falta:** levar o método completo ao orientador (D21, exclusão do k = 15, paciência,
   contraprova); decidir a P7 (decomposição V1/V2).
+
+## 16–17/11/2026 — Levantamento bibliográfico e base de leitura
+
+- **Rodou:** busca em dois eixos (vazamento por paciente; definições de few-shot). Base de
+  leitura num vault do Obsidian (OneDrive), fora do Git, com Zotero + Better BibTeX; o
+  `CLAUDE.md` aponta para ela.
+- **Achados:** Bussola et al. (2021) é o precedente mais próximo: no BreaKHis-8, o MCC cai de
+  0,945 (por recorte) para 0,561 (por paciente), e o teste com rótulos sorteados por paciente
+  mostra memorização do paciente. O desenho deles cobre só o equivalente ao V2; o V1 é a parte
+  nova do TCC. A HM tem acaso em 50: a comparação com o MCC usa a distância ao acaso (queda de
+  ~85% no TCC contra 41% no Bussola).
+- **Falta:** conferir que a sanidade 6 (rótulos embaralhados) sorteia por paciente; não há
+  registro de que tenha rodado.
+
+## 07/12/2026 — Pedidos do orientador e rodada das curvas
+
+- **Pedidos do orientador:** comparativo do backbone meta no P-IMG; teste estatístico (sugeriu o
+  jamovi); curva de AUC mtrn × mval para conferir overfitting.
+- **Decisões:** D58 (rodada de diagnóstico com 80 épocas fixas, sem early stopping, separada da
+  grade); P8 (teste estatístico com a semente como unidade, modelo misto como principal); P9
+  (paciência, a responder com as curvas).
+- **Rodou:** `src/train.py` grava `auc_mtrn` e `auc_mval_seen` por época e aceita
+  `paciencia=None` e `pasta_base`; `scripts/run_curvas.py` com retomada. 26 testes rápidos
+  passam. Commit `c2eac82` na `staging`, **sem os testes lentos** (o primeiro treino da rodada
+  serve de teste real). Rodada a disparar no Windows, estimada em ~18 h.
+- **Achado:** com 5 sementes, Wilcoxon, sinal e permutação têm p mínimo de 0,0625; o t pareado
+  por semente dá p < 0,002 em todos os k e backbones (d_z de 3,5 a 7,8).
+- **Falta:** conferir as colunas novas e o tempo por época no primeiro treino; gráficos das
+  curvas; implementar o teste estatístico (exportação para o jamovi + contraprova em Python);
+  confirmar com o orientador o pedido do comparativo.
