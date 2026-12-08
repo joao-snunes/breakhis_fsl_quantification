@@ -18,7 +18,7 @@ from src.train import DIVISOES, treina
 from src.train import RESULTS as TREINOS
 
 
-def _completo(config):
+def completo(config):
     return config.exists() and "fim" in json.loads(config.read_text())
 
 
@@ -27,10 +27,10 @@ def roda_grade(seeds=SEEDS, mags=MAGS):
         for mag in mags:
             t = time.time()
             for div in DIVISOES:
-                if not _completo(TREINOS / f"{mag}_{div}_seed{seed}" / "config.json"):
+                if not completo(TREINOS / f"{mag}_{div}_seed{seed}" / "config.json"):
                     print(f"===== treino {div} | semente {seed} | {mag}x", flush=True)
                     treina(seed, mag, div)
-            if not _completo(RESULTS / "mtst" / f"{mag}_seed{seed}_config.json"):
+            if not completo(RESULTS / "mtst" / f"{mag}_seed{seed}_config.json"):
                 print(f"===== avaliação | semente {seed} | {mag}x", flush=True)
                 avalia(seed, mag)
             print(f"===== semente {seed} | {mag}x pronta em {(time.time() - t) / 60:.0f} min", flush=True)

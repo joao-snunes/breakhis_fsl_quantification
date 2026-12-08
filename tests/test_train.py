@@ -28,6 +28,18 @@ def test_mtst_nunca_carregado():  # regra 2: o treino só enxerga mtrn e mval
             assert set(etapas) == {"mtrn", "mval"}
 
 
+def test_auc_cabeca():  # cabeça que copia o rótulo → AUC 100; que inverte → AUC 0
+    y = torch.eye(4)[[0, 1, 2, 3, 0, 1]]
+    cabeca = nn.Linear(4, 4)
+    with torch.no_grad():
+        cabeca.weight.copy_(torch.eye(4) * 10)
+        cabeca.bias.zero_()
+    assert train._auc_cabeca(cabeca, y, y) == pytest.approx(100)
+    with torch.no_grad():
+        cabeca.weight.mul_(-1)
+    assert train._auc_cabeca(cabeca, y, y) == pytest.approx(0)
+
+
 @pytest.mark.slow
 def test_overfit_proposital():  # teste de sanidade 7: com ~20 imagens, a perda vai a quase zero
     split = pd.read_csv(SPLIT)
@@ -48,13 +60,14 @@ def test_overfit_proposital():  # teste de sanidade 7: com ~20 imagens, a perda 
 
 
 @pytest.mark.slow
-def test_ponta_a_ponta(tmp_path, monkeypatch):  # 2 épocas reais: gera os 3 arquivos no formato certo
-    monkeypatch.setattr(train, "RESULTS", tmp_path)
-    pasta = train.treina(0, 40, "pac", max_epocas=2)
+def test_ponta_a_ponta(tmp_path):  # 2 épocas reais, sem early stopping: gera os 3 arquivos no formato certo
+    pasta = train.treina(0, 40, "pac", max_epocas=2, paciencia=None, pasta_base=tmp_path)
+    assert pasta.parent == tmp_path
     epocas = pd.read_csv(pasta / "epocas.csv")
     config = json.loads((pasta / "config.json").read_text())
     assert epocas.epoca.tolist() == [0, 1, 2] and epocas.perda_mtrn.iloc[1:].notna().all()
     assert set(train.METRICAS_MVAL) <= set(epocas.columns)
-    assert "fim" in config and config["melhor_epoca"] in [0, 1, 2]
+    assert epocas[["auc_mtrn", "auc_mval_seen"]].stack().between(0, 100).all()
+    assert "fim" in config and config["melhor_epoca"] in [0, 1, 2] and config["paciencia"] is None
     estado = torch.load(pasta / "best_model.pt")
     assert set(estado) == set(cria_backbone(pretrained=False).state_dict())  # só o backbone, sem a cabeça de 4 saídas
