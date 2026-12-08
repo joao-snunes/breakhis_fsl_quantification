@@ -9,6 +9,9 @@ backbone só do ImageNet e também concorre.
 Grava em results/train/{mag}_{divisao}_seed{S}/: config.json, epocas.csv e best_model.pt.
 Este módulo nunca carrega imagens do meta-teste.
 
+Para a curva de overfitting, cada época também grava a AUC da cabeça de 4 saídas nas imagens do
+mtrn (auc_mtrn) e nas imagens seen da mval (auc_mval_seen): mesma métrica nos dois conjuntos.
+
 Uso: uv run python -m src.train   (uma rodada)
 """
 
@@ -23,6 +26,7 @@ import pandas as pd
 import timm
 import torch
 from torch import nn
+from torchmetrics.functional.classification import multilabel_auroc
 
 from src.adapt import avalia_episodio, gerador
 from src.cache import carrega
@@ -68,12 +72,18 @@ def _epoca(modelo, opt, imgs, y, device, micro_batch_size, g):
     return soma / len(imgs)
 
 
-def _valida(backbone, imgs_mval, linha, tarefas, pacientes_mtrn, device, seed, mag, micro_batch_size):
-    """Médias das métricas nas 100 tarefas fixas da mval."""
-    E = embeddings(backbone, imgs_mval, device, micro_batch_size)
+def _valida(E, linha, tarefas, pacientes_mtrn, seed, mag):
+    """Médias das métricas nas 100 tarefas fixas da mval, a partir dos embeddings da mval."""
     linhas = [avalia_episodio(E, linha, classes, ep, gerador([seed, mag, ETAPA_ID["mval"], K_MVAL, i]), pacientes_mtrn)
               for i, (classes, ep) in enumerate(tarefas)]
     return pd.DataFrame(linhas)[METRICAS_MVAL].mean()
+
+
+def _auc_cabeca(cabeca, E, y):
+    """AUC (%, média micro) da cabeça de 4 saídas sobre embeddings E, com rótulos one-hot y."""
+    with torch.no_grad():
+        probs = torch.sigmoid(cabeca(E.to(next(cabeca.parameters()).device))).cpu()
+    return multilabel_auroc(probs, y.int(), num_labels=y.shape[1], average="micro").item() * 100
 
 
 def git_estado():
@@ -85,10 +95,12 @@ def git_estado():
     return commit, sujo
 
 
-def treina(seed, mag, divisao, micro_batch_size=16, max_memory_usage=0.75, allow_swap=False, max_epocas=MAX_EPOCAS):
+def treina(seed, mag, divisao, micro_batch_size=16, max_memory_usage=0.75, allow_swap=False, max_epocas=MAX_EPOCAS,
+           paciencia=PACIENCIA, pasta_base=None):
+    """paciencia=None desliga o early stopping (roda as max_epocas); pasta_base troca results/train."""
     assert LOTE % micro_batch_size == 0, "micro_batch_size precisa dividir 64"
     coluna, protocolo = DIVISOES[divisao]
-    pasta = RESULTS / f"{mag}_{divisao}_seed{seed}"
+    pasta = (pasta_base or RESULTS) / f"{mag}_{divisao}_seed{seed}"
     pasta.mkdir(parents=True, exist_ok=True)
     device = get_device(max_memory_usage=max_memory_usage, allow_swap=allow_swap)
     torch.manual_seed(seed)  # inicialização da cabeça de 4 saídas
@@ -101,6 +113,9 @@ def treina(seed, mag, divisao, micro_batch_size=16, max_memory_usage=0.75, allow
     del cache  # libera a magnificação inteira; ficam só mtrn e mval
     y_mtrn = torch.eye(len(SEEN))[y_mtrn]
     linha_mval = {p: i for i, p in enumerate(paths_mval)}
+    subtipo_mval = split.set_index("path").loc[paths_mval, "id_subtipo"]
+    idx_seen = np.flatnonzero(subtipo_mval.isin(SEEN))  # A e LC (unseen) ficam fora da AUC da cabeça
+    y_mval_seen = torch.eye(len(SEEN))[[SEEN.index(s) for s in subtipo_mval.iloc[idx_seen]]]
     tarefas = [episodio(split, protocolo, "mval", K_MVAL, seed, mag, i) for i in range(N_MVAL)] 
     pacientes_mtrn = set(split.id_paciente[split[coluna] == "mtrn"])
 
@@ -108,7 +123,7 @@ def treina(seed, mag, divisao, micro_batch_size=16, max_memory_usage=0.75, allow
     config = {
         "seed": seed, "mag": mag, "divisao": divisao, "protocolo_mval": protocolo, "device": str(device),
         "micro_batch_size": micro_batch_size, "max_memory_usage": max_memory_usage, "allow_swap": allow_swap,
-        "lote": LOTE, "lr": LR, "max_epocas": max_epocas, "paciencia": PACIENCIA, "k_mval": K_MVAL, "n_mval": N_MVAL,
+        "lote": LOTE, "lr": LR, "max_epocas": max_epocas, "paciencia": paciencia, "k_mval": K_MVAL, "n_mval": N_MVAL,
         "n_mtrn": len(paths_mtrn), "n_mval_imagens": len(paths_mval),
         "versoes": {"python": platform.python_version(), "torch": torch.__version__, "timm": timm.__version__, "numpy": np.__version__},
         "git": {"commit": commit, "alteracoes_nao_commitadas": sujo}, "inicio": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -124,17 +139,21 @@ def treina(seed, mag, divisao, micro_batch_size=16, max_memory_usage=0.75, allow
         t = time.time()
         perda = _epoca(modelo, opt, imgs_mtrn, y_mtrn, device, micro_batch_size,
                        gerador([seed, mag, list(DIVISOES).index(divisao), epoca])) if epoca else float("nan")  # época 0: só ImageNet (D38)
-        val = _valida(backbone, imgs_mval, linha_mval, tarefas, pacientes_mtrn, device, seed, mag, micro_batch_size)
+        E_mval = embeddings(backbone, imgs_mval, device, micro_batch_size)
+        val = _valida(E_mval, linha_mval, tarefas, pacientes_mtrn, seed, mag)
+        # época 0: a cabeça ainda é aleatória, então as duas AUCs ficam perto de 50
+        auc = {"auc_mtrn": _auc_cabeca(modelo[1], embeddings(backbone, imgs_mtrn, device, micro_batch_size), y_mtrn),
+               "auc_mval_seen": _auc_cabeca(modelo[1], E_mval[idx_seen], y_mval_seen)}
         melhorou = val.hm > melhor
         if melhorou:  # 5c-1: a época 0 também concorre
             melhor, sem_melhora = val.hm, 0
             torch.save({k: v.cpu() for k, v in backbone.state_dict().items()}, pasta / "best_model.pt")
         else:
             sem_melhora += 1
-        epocas.append({"epoca": epoca, "perda_mtrn": perda, **val, "melhor": melhorou, "segundos": time.time() - t})
+        epocas.append({"epoca": epoca, "perda_mtrn": perda, **val, **auc, "melhor": melhorou, "segundos": time.time() - t})
         pd.DataFrame(epocas).to_csv(pasta / "epocas.csv", index=False)  # regravado a cada época: dá para acompanhar
         print(f"época {epoca:3d} | perda {perda:.4f} | HM mval {val.hm:.1f} | {'melhor' if melhorou else sem_melhora} | {time.time() - t:.0f}s", flush=True)
-        if sem_melhora == PACIENCIA:
+        if paciencia is not None and sem_melhora == paciencia:
             break
 
     melhor_epoca = int(pd.DataFrame(epocas).query("melhor").epoca.max())
