@@ -35,7 +35,8 @@ O vazamento total é a diferença de HM entre P-IMG (como o artigo faz) e P-PAC 
   experimento separado. Paciente = número de registro sem as letras de seção. Depois de remover
   imagens repetidas e pacientes com dois subtipos: 7.458 imagens de 70 pacientes.
 - **Classes:** seen (meta-treino, meta-validação e meta-teste) = DC, F, MC, TA; unseen da
-  meta-validação = A, LC; unseen do meta-teste = PT, PC.
+  meta-validação = A, LC; unseen do meta-teste = PT, PC. Cada etapa tem um benigno e um maligno
+  novos; as seen são as 4 classes com mais pacientes na base original.
 - **Divisão por paciente:** em cada classe seen, n = max(2, round(0,2 × pacientes)) pacientes na
   meta-validação, n no meta-teste e o resto no meta-treino; a mesma divisão nas 4 magnificações.
   A divisão por imagem sorteia imagens soltas com exatamente os mesmos tamanhos por classe e etapa.
@@ -68,10 +69,14 @@ HM no meta-teste com o backbone meta-treinado, média das 4 magnificações e 5 
 
 - Separar por imagem infla a HM em 24 a 41 pontos (43% a 80%), conforme a magnificação e o k, e o
   P-IMG ficou acima do P-PAC em todas as 20 rodadas.
-- Sem vazamento, a HM não melhora com mais exemplos por classe; o ganho com k vem do vazamento.
-- O V1 sozinho (P-MIX) já explica a maior parte da diferença.
+- Sem vazamento, a HM não melhora com mais exemplos por classe. No P-PAC esses exemplos são quase
+  sempre do mesmo paciente, então o resultado não vale para mais pacientes no support.
+- Separar pacientes só entre as etapas não basta: com k = 1, o P-MIX ainda fica 18 pontos acima do
+  P-PAC. A parcela de cada fonte (V1 e V2) não é estimada.
 - O meta-treino só ajuda muito quando há V2 (+8 a +17 pontos no P-IMG); sem vazamento, o ganho
-  médio é de ~2 pontos e muda de sinal entre rodadas.
+  médio é de ~2 pontos, muda de sinal entre rodadas e não é significativo.
+- A diferença P-IMG − P-PAC é significativa em todo k e nos dois backbones (t pareado por semente,
+  n = 5, p ≤ 0,0015 com correção de Holm).
 
 Análise completa em `notebooks/04_resultados.ipynb`.
 
@@ -90,6 +95,8 @@ src/adapt.py                 cabeça de cada episódio e métricas
 src/train.py                 meta-treino com early stopping → results/train/
 src/evaluate.py              avaliação no meta-teste → results/mtst/
 scripts/run_grid.py          grade completa, retomável
+scripts/run_curvas.py        80 épocas sem early stopping, para as curvas de overfitting
+scripts/teste_estatistico.py t pareado por semente com correção de Holm
 notebooks/04_resultados.ipynb tabelas e gráficos dos resultados
 tests/                       testes (inclusive os de vazamento)
 ```
@@ -176,7 +183,11 @@ pode morrer quando a conexão cair.
 
 ### 4. Análise
 
-Abra `notebooks/04_resultados.ipynb`, ou execute-o como no passo 1.
+Abra `notebooks/04_resultados.ipynb`, ou execute-o como no passo 1. Para o teste estatístico:
+
+```bash
+uv run python -m scripts.teste_estatistico
+```
 
 ### Testes
 
@@ -200,6 +211,8 @@ paciente têm os mesmos tamanhos.
 | `results/mtst/{mag}_seed{S}_pacientes.csv.gz` | Pacientes do support e do query de cada episódio (auditoria) |
 | `results/mtst/{mag}_seed{S}_config.json` | Configuração da avaliação |
 | `results/embeddings/*.npz` | Embeddings do meta-teste de cada backbone |
+| `results/train_curvas/.../epocas.csv` | Como em `train/`, com a AUC no meta-treino e na meta-validação por época |
+| `results/estatistica/testes.csv` | Diferença, IC de 95%, t, p e p corrigido de cada comparação |
 
 ## Reprodutibilidade
 
