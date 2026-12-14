@@ -11,6 +11,7 @@ Fuentes-Pineda, 2026).
 
 Leia antes de qualquer tarefa:
 - `docs/PROJETO.md`: contexto, decisões, protocolos, métricas e etapas de desenvolvimento.
+- `docs/METODO.md`: o método e os resultados como foram executados (base do texto científico).
 - `docs/REUSO_CODIGO.md`: o que copiar, simplificar e criar a partir do código de referência.
 
 ## Código de referência
@@ -44,7 +45,7 @@ breakhis_fsl_quantification/   ← branch main (código)
 ├── .gitignore                 ← ignora docs/, CLAUDE.md, .claude/, data/, results/
 ├── CLAUDE.md                  ← fora do Git; uma linha só: @docs/CLAUDE.md
 └── docs/                      ← worktree da branch docs
-    ├── CLAUDE.md  PROJETO.md  REUSO_CODIGO.md  DIARIO.md
+    ├── CLAUDE.md  PROJETO.md  METODO.md  REUSO_CODIGO.md  DIARIO.md
 ```
 
 - Mudanças em `docs/` são commitadas **dentro de `docs/`** (vão para a branch
@@ -111,7 +112,7 @@ breakhis_fsl_quantification/   ← branch main (código)
   Antes de commitar mudanças em `cache.py`, `model.py`, `adapt.py`, `train.py` ou
   `evaluate.py`, e antes de toda PR, rodar `uv run pytest -m ""` (todos os testes).
 - Execuções pesadas (testes lentos, treinos, avaliações) rodam no Windows com GPU via
-  `ssh win` (Git Bash; `UV_NO_SYNC=1 uv run ...`; `GIT_SSH_COMMAND=ssh git ...`), **só com
+  `ssh win` (PowerShell; `uv run --no-sync ...`; `$env:GIT_SSH_COMMAND="ssh"; git ...`), **só com
   autorização explícita do aluno** a cada vez (D57). Se algo travar lá, encerrar só o
   processo específico, nunca todos os `git.exe`.
 - Ao final de cada sessão, sugira a entrada do dia para `docs/DIARIO.md`.

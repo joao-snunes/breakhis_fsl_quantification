@@ -29,8 +29,8 @@ em `../meta-cxr`).
 | Lógica da adaptação por episódio | `method/batchbased.py` (`adapt_episode`, `adapt_episode_inner`) | Cabeça nova → backbone congelado → 100 passos AdamW, lr 0,005, 50% do support por passo → sigmoide no query |
 | Passo de treino do meta-treino | `method/batchbased.py` (`train_batch`) | Backbone e cabeça juntos, AdamW lr 1e-4, `BCEWithLogitsLoss` |
 | Métricas AUC seen/unseen/HM | `method/base.py` (`auroc`, `compute_metrics`) | Copiar como está (`torchmetrics`, média `micro`). Atenção: assume as colunas de rótulos ordenadas **seen primeiro, unseen depois** |
-| IC de 95% | `utils.py` (`compute_mean_ci`) | Copiar |
-| IC entre sementes | `utils.py` (`agregate_run_df_aux`, com `scipy.stats.bootstrap`) | Opcional; pode simplificar |
+| IC de 95% | `utils.py` (`compute_mean_ci`) | Não usado: IC por episódio ignora a repetição de pacientes (D59) |
+| IC entre sementes | `utils.py` (`agregate_run_df_aux`, com `scipy.stats.bootstrap`) | Não usado: média ± desvio entre sementes (P6) e IC do teste t (D59) |
 | Normalização | `base.py` (`backbone.pretrained_cfg['mean'/'std']`) | Copiar a ideia |
 | Hiperparâmetros padrão | `args.py` e `batchbased.py` (`add_args`) | Constantes no topo dos módulos |
 
@@ -53,7 +53,7 @@ em `../meta-cxr`).
 | S13 | TensorBoard (`TensorBoardLogger`) | Opcional | Log em CSV por época (perda e HM da meta-validação) |
 | S14 | Opções não usadas no padrão: `batchbased_mval_net_steps` (ajuste do backbone por episódio, padrão 0), `batchbased_reset_head` (padrão 0), `batchbased_sch_milestones` (definida, mas nenhum scheduler é criado) | Não alteram o método padrão | Remover |
 | S15 | Passar as imagens pelo backbone congelado a cada um dos 100 passos da adaptação | Desperdício: com backbone congelado, em `eval()` e sem augmentation, o embedding não muda | **Pré-calcular os embeddings** uma vez por checkpoint e adaptar a cabeça sobre vetores em memória (equivalente e muito mais rápido). Na meta-validação durante o treino, recalcular por época |
-| S16 | Conjunto fixo de tamanhos de imagem e pastas pré-redimensionadas | Uma resolução só | Redimensionar uma vez (384×384) e guardar em cache como `uint8` (~0,9 GB por magnificação; em float32 seriam ~3,5 GB), normalizando na hora do uso |
+| S16 | Conjunto fixo de tamanhos de imagem e pastas pré-redimensionadas | Uma resolução só | Resolução nativa 700×456 (D35), sem redimensionar, em cache `uint8` gerado uma vez (D36, ~1,9 GB por magnificação), normalizando na hora do uso |
 | S17 | Funções de teste manuais via `fire` (`test_build_dl`, `test_build_mdl`, `compute_mean_mdl`, `show_grid`) | Testes visuais e manuais | Testes automáticos com `pytest` (`tests/`) e um notebook de inspeção |
 | S18 | Agregação para Markdown e LaTeX (`aggregate_exp_df`) | Útil, mas acoplada à estrutura de pastas do original | Agregação com `pandas` num notebook de resultados |
 | S19 | Flags de desempenho (`benchmark`, `deterministic` com 3 modos, `num_workers=8`, `float32_matmul_precision`) | Ajuste fino desnecessário para ~2.000 imagens | Semente fixa (`torch`, `numpy`, `random`); `num_workers` pequeno ou 0 com cache em memória; fp32 por padrão (bf16 só como opção em CUDA, ver D18) |
@@ -68,10 +68,12 @@ em `../meta-cxr`).
 | Métricas novas | `src/adapt.py` | Acurácia por imagem, acurácia balanceada por paciente, `frac_V1`, `frac_V2` |
 | Embeddings pré-calculados | `src/model.py` | Pré-calcula e guarda os embeddings por checkpoint |
 | Testes anti-vazamento | `tests/test_splits.py`, `tests/test_episodes.py` | Seção 12 do `PROJETO.md` |
-| Contraprova | `notebooks/03_contraprova.ipynb` | Regressão logística do scikit-learn sobre os mesmos embeddings e episódios |
+| Contraprova | `notebooks/03_contraprova.ipynb` (branch `contraprova`) | Regressão logística do scikit-learn sobre os mesmos embeddings e episódios |
 | Grade de experimentos | `scripts/run_grid.py` | Roda e retoma a grade, sem refazer o que já existe |
+| Curvas de overfitting | `scripts/run_curvas.py` | 40 treinos com 80 épocas fixas (D58) |
+| Teste estatístico | `scripts/teste_estatistico.py` | t pareado por semente com Holm (D59) |
 
-## 5. Estrutura sugerida do novo repositório
+## 5. Estrutura do repositório
 
 ```
 breakhis_fsl_quantification/
@@ -85,16 +87,19 @@ breakhis_fsl_quantification/
 ├── docs/                   # worktree da branch órfã docs
 │   ├── CLAUDE.md
 │   ├── PROJETO.md
+│   ├── METODO.md
 │   ├── REUSO_CODIGO.md
 │   └── DIARIO.md
 ├── notebooks/
 │   ├── 01_eda.ipynb
 │   ├── 02_clear_csv.ipynb
-│   ├── 03_contraprova.ipynb
+│   ├── 03_contraprova.ipynb  # só na branch contraprova
 │   └── 04_resultados.ipynb
 ├── scripts/
 │   ├── build_csv.py
-│   └── run_grid.py
+│   ├── run_grid.py
+│   ├── run_curvas.py
+│   └── teste_estatistico.py
 ├── src/
 │   ├── device.py           # cuda/ROCm → mps → directml → cpu
 │   ├── cache.py            # gera/carrega data/cache/{mag}.npz (700×456 nativa, uint8)
@@ -104,9 +109,7 @@ breakhis_fsl_quantification/
 │   ├── adapt.py            # um episódio: cabeça nova + métricas
 │   ├── train.py            # meta-treino + mval + early stopping (nunca lê o mtst)
 │   └── evaluate.py         # nota final no mtst → CSVs
-├── tests/
-│   ├── test_splits.py
-│   └── test_episodes.py
+├── tests/                  # um arquivo por módulo
 └── results/                # fora do Git
 ```
 

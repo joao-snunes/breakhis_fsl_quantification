@@ -2,7 +2,7 @@
 
 Este documento descreve o que foi feito no TCC, do dado bruto ao número final, com os valores
 reais usados no código. Serve de base para a metodologia e os resultados do texto científico.
-As decisões têm o número delas no `PROJETO.md` (D1 a D57) entre parênteses, para quem quiser
+As decisões têm o número delas no `PROJETO.md` (D1 a D61) entre parênteses, para quem quiser
 a justificativa completa.
 
 ## 1. A pergunta
@@ -16,7 +16,7 @@ seria com pacientes novos.
 O TCC mede o tamanho desse efeito na base BreakHis. O método do artigo fica fixo (mesmo
 modelo, mesmo treino, mesmos hiperparâmetros, com as adaptações da seção 9) e muda só a regra
 de separação dos dados. A diferença de nota entre a separação por imagem e a separação por
-paciente é o vazamento.
+paciente é atribuída ao vazamento (seção 10.8).
 
 Em ML tradicional, é a diferença entre avaliar com `KFold` e com `GroupKFold` usando o paciente
 como grupo.
@@ -75,6 +75,43 @@ aparecem na avaliação (D2). Cada paciente tem um único subtipo.
 Cada magnificação é um experimento separado (D1): nada mistura imagens de magnificações
 diferentes, o que evita uma terceira fonte de vazamento (a mesma região do tecido em duas
 magnificações).
+
+### 2.4 Por que essas classes (D2)
+
+**Por que 4 seen, 2 unseen na meta-validação e 2 no meta-teste.** Cada etapa de avaliação precisa de
+classes novas próprias: se a meta-validação usasse as mesmas do meta-teste, a época seria escolhida
+olhando as classes da nota final. Com um subtipo benigno e um maligno novos em cada etapa, nenhuma
+delas mede só um dos grupos. São 2 + 2 classes unseen, e as 4 restantes ficam como seen (2 benignas e
+2 malignas). O artigo segue a mesma lógica de classes novas separadas por etapa, com 7, 3 e 5 classes.
+
+**Por que DC, F, MC e TA são seen.** Uma classe seen aparece nas três etapas, então seus pacientes
+precisam ser repartidos: pelo menos 2 na meta-validação, 2 no meta-teste (D23) e 1 no meta-treino, ou
+seja, 5 no mínimo. Uma classe unseen fica numa etapa só e precisa de 2.
+
+| Subtipo | Grupo | Pastas na base original | Pacientes usados | Pode ser seen (≥ 5)? | Papel |
+|---|---|---|---|---|---|
+| DC | maligno | 38 | 37 | sim | seen |
+| F | benigno | 10 | 5 | sim, no limite | seen |
+| MC | maligno | 9 | 7 | sim | seen |
+| TA | benigno | 7 | 6 | sim | seen |
+| PC | maligno | 6 | 6 | sim | unseen do meta-teste |
+| LC | maligno | 5 | 4 | não | unseen da meta-validação |
+| A | benigno | 4 | 2 | não | unseen da meta-validação |
+| PT | benigno | 3 | 3 | não | unseen do meta-teste |
+
+- **Benignos:** não havia outra opção. Só F e TA têm 5 pacientes ou mais.
+- **Malignos:** DC, MC e PC serviriam. Ficaram DC e MC, os dois com mais pacientes.
+
+**Por que A e LC na meta-validação e PT e PC no meta-teste.** Aqui havia escolha: qualquer par com um
+benigno e um maligno serviria. O par adotado deixa no meta-teste as classes com mais pacientes (PT 3 e
+PC 6, contra A 2 e LC 4), o que torna a nota final menos dependente de poucos pacientes.
+
+**Quando a escolha foi feita.** Os papéis foram fixados no início do projeto, antes da análise
+exploratória e de qualquer treino, pela quantidade de pacientes e de imagens da base original: as 4
+seen são as 4 classes com mais pacientes. Em imagens a ordem é quase a mesma; a exceção é LC, que tem
+mais imagens que TA (626 contra 569), mas menos pacientes (5 contra 7). O mínimo de 5 pacientes foi
+conferido depois, com a base limpa. Os papéis são os mesmos nas 5 sementes, e outras combinações não foram
+testadas (seção 14).
 
 ## 3. Como funciona o few-shot generalizado
 
@@ -227,7 +264,8 @@ O P-MIX fica no meio: copia o P-PAC na primeira decisão e o P-IMG na segunda.
   e, com ela, o backbone. No P-IMG, os pacientes do meta-teste também têm imagens no meta-treino
   (V2); no P-MIX, não.
 
-Em resumo, o P-MIX permite que meta-teste e meta-avaliação possuam os mesmos pacientes (com imagens diferentes), mas não permite o mesmo paciente no support e query no meta-teste.
+Em resumo, o P-MIX permite o mesmo paciente (com imagens diferentes) no support e no query de um
+episódio, mas não permite o mesmo paciente em duas etapas (meta-treino, meta-validação e meta-teste).
 
 #### Exemplo real: classe TA, 40×, semente 0
 
@@ -281,8 +319,9 @@ imagem esconde esse limite.
 Cada episódio tem um gerador de números aleatórios próprio, criado a partir de
 `[semente, magnificação, etapa, k, número do episódio]`. O protocolo não entra nessa chave, então
 o episódio número i sorteia as mesmas 3 classes nos três protocolos; muda só de onde vêm as
-imagens. Isso permite comparar os protocolos episódio a episódio, como comparar dois modelos nos
-mesmos folds de uma validação cruzada.
+imagens. A diferença entre protocolos não se mistura com a sorte das classes, como ao comparar dois
+modelos nos mesmos folds de uma validação cruzada. O teste estatístico usa a semente como unidade,
+e não o episódio (seção 10.10).
 
 Como a chave não depende de mais nada, cada episódio é reprodutível sozinho: as divisões e os
 episódios saíram idênticos no Mac e no Windows.
@@ -390,6 +429,15 @@ Cada episódio do meta-teste é avaliado com dois backbones:
 Com o `imagenet` não existe V2. A diferença entre protocolos com ele mostra o efeito do V1
 sozinho, e a diferença entre `meta` e `imagenet` no mesmo protocolo mostra quanto o meta-treino
 acrescenta.
+
+### 8.4 Rodada de diagnóstico: curvas de overfitting (D58)
+
+Para conferir overfitting, os 40 treinos foram refeitos com 80 épocas fixas e sem early stopping
+(`scripts/run_curvas.py`). Essa rodada não avalia o meta-teste e não muda os resultados da grade.
+Em cada época, grava a AUC micro da camada de 4 saídas em dois conjuntos: todas as imagens do
+meta-treino (`auc_mtrn`) e as imagens seen da meta-validação (`auc_mval_seen`). Como a métrica e a
+camada são as mesmas, a distância entre as duas curvas mostra o quanto a rede se ajusta só ao
+treino. Resultados na seção 13.9.
 
 ## 9. O que foi mantido e o que mudou em relação ao artigo
 
@@ -586,7 +634,7 @@ $\frac{1}{5}\sum_s \Delta_s = \overline{\mathrm{HM}}{}^{\,\text{P-IMG}} - \overl
 O desvio de 7,3 vem das 5 diferenças, e não dos desvios de cada protocolo. Já a média dos
 $\Delta\%_s$ (57%) é um pouco diferente da razão das médias ($32{,}8 / 59{,}5 = 55\%$).
 
-### 10.9 Separar V1 e V2 (em aberto, P7)
+### 10.9 Por que V1 e V2 não são quantificados em separado (D61)
 
 A ideia inicial era
 
@@ -596,11 +644,94 @@ $$
 \Delta_{V1} \approx \mathrm{HM}^{\text{P-MIX}} - \mathrm{HM}^{\text{P-PAC}},
 $$
 
-de modo que $\Delta_{V1} + \Delta_{V2} = \Delta_{\text{total}}$. Isso supõe que P-IMG e P-MIX
-tenham o mesmo V1, e não têm: a divisão por paciente concentra poucos pacientes por classe em cada
-etapa, então no P-MIX o query divide paciente com o support com mais frequência (seções 6.2 e
-13.5). Com o backbone `imagenet`, a subtração chega a dar "V2" negativo. A proposta é medir o V2
-pela diferença `meta` − `imagenet` no P-IMG e o V1 controlando o `frac_V1`, a decidir na análise.
+de modo que $\Delta_{V1} + \Delta_{V2} = \Delta_{\text{total}}$. Isso supõe que de um protocolo para
+outro só uma fonte muda, e não é o que acontece:
+
+- **O V1 muda de tamanho:** a divisão por paciente concentra poucos pacientes por classe em cada etapa,
+  então o P-MIX tem mais V1 que o P-IMG (seções 6.2 e 13.5). Com o backbone `imagenet`, a subtração
+  chega a dar "V2" negativo.
+- **A variedade do support também muda.** Número médio de pacientes por classe no support:
+
+| Protocolo | k = 1 | k = 5 | k = 10 |
+|---|---|---|---|
+| P-IMG | 1,0 | 3,5 | 5,1 |
+| P-MIX | 1,0 | 2,5 | 3,1 |
+| P-PAC | 1,0 | 1,0 | 1,0 |
+
+Por isso o trabalho reporta o $\Delta_{\text{total}}$ e não atribui uma parcela a cada fonte. O que a
+grade permite afirmar é que as duas importam:
+
+- **V1:** com k = 1, quando todos os protocolos têm 1 paciente por classe no support, o P-MIX (sem V2)
+  fica cerca de 18 pontos acima do P-PAC. Separar pacientes só entre as etapas não basta.
+- **V2:** com k = 1, o meta-treino dá +16,7 pontos no P-IMG e +2,1, não significativo, no P-PAC (13.6 e 13.8).
+
+### 10.10 Teste estatístico (D59)
+
+**Por que testar.** O Δ muda de uma semente para outra, porque mudam os pacientes de cada etapa. Com
+só 5 sorteios, é preciso mostrar que a diferença entre os protocolos é grande demais para ser obra
+do sorteio.
+
+**Unidade de análise: a semente (n = 5).** Um teste supõe observações independentes. Os 1.000
+episódios de uma rodada repetem os mesmos poucos pacientes, e as 4 magnificações de uma semente têm
+os mesmos pacientes no meta-teste (D24). Contar episódios ou rodadas como independentes seria
+pseudorreplicação: o teste acharia que há mais informação do que há, e o p sairia pequeno demais. É
+a mesma dependência por paciente que o trabalho estuda nas divisões. Por isso, a HM é resumida em
+um número por semente (média dos episódios e depois das 4 magnificações) antes do teste.
+
+**Teste t pareado.** Cada semente roda os dois protocolos, então a comparação é feita dentro dela.
+Com $\Delta_s$ a diferença na semente $s$, $n = 5$, $\bar{\Delta}$ a média e $\mathrm{dp}_\Delta$ o
+desvio padrão das 5 diferenças:
+
+$$
+t = \frac{\bar{\Delta}}{\mathrm{dp}_\Delta / \sqrt{n}},
+\qquad
+\mathrm{IC}_{95\%} = \bar{\Delta} \pm t_{0{,}975;\,n-1} \cdot \frac{\mathrm{dp}_\Delta}{\sqrt{n}}.
+$$
+
+O denominador é o erro padrão, a incerteza da média. O $p$ (bilateral, $n - 1 = 4$ graus de
+liberdade) é a chance de obter um $|t|$ pelo menos desse tamanho se a diferença verdadeira fosse
+zero.
+
+Exemplo real (backbone `meta`, k = 5, P-IMG − P-PAC):
+
+| Semente | 0 | 10 | 42 | 109 | 2026 |
+|---|---|---|---|---|---|
+| $\Delta_s$ | 35,7 | 32,2 | 29,5 | 41,3 | 36,3 |
+
+$\bar{\Delta} = 35{,}0$; $\mathrm{dp}_\Delta = 4{,}5$; erro padrão $= 4{,}5 / \sqrt{5} = 2{,}0$;
+$t = 35{,}0 / 2{,}0 = 17{,}5$; $p = 0{,}00006$; IC 95% de 29,4 a 40,6 pontos.
+
+**Correção de Holm.** São 6 comparações por pergunta, e cada uma tem 5% de chance de falso positivo.
+Se fossem independentes, a chance de pelo menos um seria de $1 - 0{,}95^6 \approx 26\%$. O Holm
+ordena os $m = 6$ valores de $p$ do menor para o maior e corrige cada um:
+
+$$
+p^{\text{Holm}}_{(i)} = \min\Big(1,\; \max_{j \le i} \,(m - j + 1)\, p_{(j)}\Big).
+$$
+
+O menor é multiplicado por 6, o segundo por 5, e assim por diante; nenhum pode ficar abaixo do
+anterior. O nível de significância é 5%, aplicado ao $p$ corrigido.
+
+**Perguntas testadas** (Holm separado em cada uma):
+
+1. O protocolo muda a HM? P-IMG − P-PAC, em 2 backbones × 3 k.
+2. O meta-treino ajuda? `meta` − `imagenet`, em 2 protocolos (P-IMG e P-PAC) × 3 k.
+
+**Por que não outros testes:**
+
+| Alternativa | Motivo |
+|---|---|
+| Wilcoxon, sinal, permutação (pareados) | com 5 pares, o menor p bilateral possível é 0,0625: nunca chegariam a 5% |
+| t independente, Mann-Whitney | ignoram que cada semente roda os dois protocolos |
+| Qualquer teste sobre os episódios | pseudorreplicação |
+| Modelo linear misto | a diferença entre protocolos varia entre sementes, e 5 sementes são poucas para estimar essa variação: o ajuste deu avisos de convergência |
+
+**Suposição.** O teste supõe diferenças com distribuição aproximadamente normal, o que não dá para
+verificar com 5 valores. Por isso os resultados trazem também o IC e em quantas das 20 rodadas o
+sinal se repete.
+
+Implementação: `scripts/teste_estatistico.py`, conferida contra o `scipy.stats.ttest_rel`. Ele também
+grava `results/estatistica/hm_por_semente_jamovi.csv`, para repetir o t pareado no jamovi.
 
 ## 11. A grade de experimentos
 
@@ -616,19 +747,21 @@ pela diferença `meta` − `imagenet` no P-IMG e o V1 controlando o `frac_V1`, a
 - 40 treinos (5 sementes × 4 magnificações × 2 divisões).
 - 20 avaliações, cada uma com 18.000 linhas (3 protocolos × 3 k × 1.000 episódios × 2
   backbones), 360.000 linhas no total.
-- Tempo: 11,1 h numa GPU AMD RX 7600 (ROCm), com 16 a 18 s por época de treino; no piloto, a
+- Tempo da grade: 11,1 h numa GPU AMD RX 7600 (ROCm), com 16 a 18 s por época de treino; no piloto, a
   avaliação de uma rodada levou 17 min.
 
 Arquivos: `results/train/{mag}_{divisao}_seed{S}/` (curva por época e configuração),
 `results/mtst/{mag}_seed{S}.csv` (uma linha por episódio), `..._pacientes.csv.gz` (pacientes do
 support e do query de cada episódio, para auditoria) e `..._config.json` (commit, versões e
-constantes de cada rodada). A análise está em `notebooks/04_resultados.ipynb`.
+constantes de cada rodada). A análise está em `notebooks/04_resultados.ipynb`. A rodada das curvas
+(seção 8.4) fica em `results/train_curvas/` e levou 15,6 h; o teste estatístico (seção 10.10), em
+`results/estatistica/`.
 
 ## 12. Verificações
 
 - Testes automáticos (`tests/`): nenhum paciente em duas etapas; nenhum paciente no support e no
   query no P-PAC; mesmos tamanhos entre as divisões; nenhuma imagem dos dois lados; rótulos
-  embaralhados dão AUC perto de 50; com 20 imagens, a perda do treino vai a quase zero; mesma
+  embaralhados no query dão AUC perto de 50; com 20 imagens, a perda do treino vai a quase zero; mesma
   semente gera as mesmas divisões e episódios.
 - Na grade: `frac_V1` e `frac_V2` iguais a zero em todos os episódios do P-PAC; `frac_V2` zero no
   P-MIX; auditoria sem nenhum paciente dos dois lados no P-PAC.
@@ -642,7 +775,7 @@ constantes de cada rodada). A análise está em `notebooks/04_resultados.ipynb`.
 
 ## 13. Resultados
 
-Números de `notebooks/04_resultados.ipynb`. HM em %, média das 5 sementes ± desvio entre
+Números de `notebooks/04_resultados.ipynb`, exceto o teste estatístico (13.8) e as curvas (13.9). HM em %, média das 5 sementes ± desvio entre
 sementes.
 
 ### 13.1 HM no meta-teste, backbone meta-treinado
@@ -769,32 +902,122 @@ divisão por paciente.
   para o query, e o classificador pode aprender traços do paciente do support que não valem para o
   outro.
 
-### 13.8 Resumo dos achados
+### 13.8 Teste estatístico
+
+Teste t pareado por semente, com Holm (seção 10.10). Diferenças em pontos de HM, média das 4
+magnificações.
+
+**O protocolo muda a HM? (P-IMG − P-PAC)**
+
+| Backbone | k | Diferença | IC 95% | t | p | p (Holm) |
+|---|---|---|---|---|---|---|
+| imagenet | 1 | 11,2 | 7,2 a 15,1 | 7,8 | 0,0015 | 0,0015 |
+| | 5 | 25,7 | 20,8 a 30,7 | 14,5 | 0,00013 | 0,00038 |
+| | 10 | 32,0 | 26,5 a 37,5 | 16,1 | 0,00009 | 0,00038 |
+| meta | 1 | 25,8 | 21,6 a 30,0 | 17,0 | 0,00007 | 0,00038 |
+| | 5 | 35,0 | 29,4 a 40,6 | 17,5 | 0,00006 | 0,00038 |
+| | 10 | 37,8 | 31,5 a 44,1 | 16,6 | 0,00008 | 0,00038 |
+
+Sim: significativa nas 6 comparações, e com o mesmo sinal nas 20 rodadas.
+
+**O meta-treino ajuda? (`meta` − `imagenet`)**
+
+| Protocolo | k | Diferença | IC 95% | t | p | p (Holm) |
+|---|---|---|---|---|---|---|
+| P-IMG | 1 | +16,7 | 16,4 a 16,9 | 200 | < 0,00001 | < 0,00001 |
+| | 5 | +11,6 | 11,2 a 12,1 | 75,3 | < 0,00001 | < 0,00001 |
+| | 10 | +7,9 | 7,4 a 8,4 | 46,5 | < 0,00001 | 0,00001 |
+| P-PAC | 1 | +2,1 | −0,4 a 4,5 | 2,4 | 0,077 | 0,18 |
+| | 5 | +2,4 | −0,2 a 4,9 | 2,6 | 0,060 | 0,18 |
+| | 10 | +2,0 | −0,4 a 4,5 | 2,3 | 0,080 | 0,18 |
+
+Com vazamento, sim. Sem vazamento, os dados não permitem afirmar: os intervalos incluem o zero. Isso
+não prova que o ganho seja nulo, porque com 5 sementes um efeito de 2 pontos é difícil de detectar.
+
+### 13.9 Curvas de treino × validação (D58)
+
+Média dos 20 treinos de cada divisão, em %. Distância = AUC no meta-treino − AUC na meta-validação.
+
+| Divisão | Época | AUC meta-treino | AUC meta-validação (seen) | Distância | HM da mval |
+|---|---|---|---|---|---|
+| por imagem | 1 | 90,1 | 74,3 | 15,8 | 82,9 |
+| | 10 | 99,6 | 92,6 | 7,0 | 89,0 |
+| | 80 | 100,0 | 98,6 | 1,4 | 93,5 |
+| por paciente | 1 | 92,0 | 71,4 | 20,6 | 50,9 |
+| | 10 | 100,0 | 76,9 | 23,0 | 52,4 |
+| | 80 | 100,0 | 77,6 | 22,4 | 54,3 |
+
+A rede decora o meta-treino nas duas divisões. Na divisão por paciente, a validação estaciona em
+~78, uma distância de ~22 pontos: é o overfitting. Na divisão por imagem, a distância quase some,
+porque a validação tem os mesmos pacientes do treino. O vazamento esconde o overfitting.
+
+Na divisão por paciente, a HM média da época 80 (54,3) é igual à da época 0 (54,6), e na semente 2026
+o treino piora a HM nas 4 magnificações (de 49,8 para 36,3, em média).
+
+**Paciência.** Aplicando a regra da grade a essas curvas, a HM da meta-validação escolhida seria:
+
+| Paciência | Divisão por imagem | Divisão por paciente | Treinos por paciente que ficam na época 0 |
+|---|---|---|---|
+| 10 (usada) | 93,3 | 58,1 | 8 de 20 |
+| 20 | 93,6 | 58,9 | 6 de 20 |
+| 30 | 93,8 | 59,2 | 6 de 20 |
+| melhor das 80 épocas | 93,8 | 59,8 | 4 de 20 |
+
+A paciência 10 foi mantida por ser a do artigo (D60). A rodada de 80 épocas sem early stopping, feita
+depois da grade, serviu de verificação: escolher a melhor das 80 épocas daria um ganho médio pequeno
+na HM da meta-validação, de 0,4 ponto na divisão por imagem e 1,7 na divisão por paciente. É pouco
+perto da distância de ~34 pontos entre as duas divisões, que se mantém em todas as paciências da
+tabela. O ganho varia entre treinos: no pior caso da divisão por paciente, chega a 8,5 pontos.
+
+### 13.10 Resumo dos achados
 
 1. Separar por imagem infla a HM em 24 a 41 pontos (43% a 80%), em todas as magnificações e k.
 2. Sem vazamento, a HM fica entre 52 e 60 e não melhora com mais exemplos; com vazamento, sobe de
-   ~80 para ~95 de k = 1 a k = 10. O ganho com k vem do vazamento.
-3. O V1 sozinho já explica a maior parte: o P-MIX fica de 16 a 41 pontos acima do P-PAC, e com o
-   backbone `imagenet` (sem V2) o P-MIX supera o P-IMG.
-4. O meta-treino só ajuda de verdade quando há V2 (+8 a +17 no P-IMG); sem vazamento, acrescenta
-   cerca de 2 pontos.
+   ~80 para ~95 de k = 1 a k = 10. No P-PAC, os k exemplos de cada classe são quase sempre do mesmo
+   paciente: o resultado vale para mais imagens, e não para mais pacientes, no support (seção 14).
+3. Separar pacientes só entre as etapas não basta: o P-MIX, sem V2, fica de 16 a 41 pontos acima do
+   P-PAC. Com k = 1, onde a variedade do support é igual, são cerca de 18 pontos.
+4. O meta-treino só ajuda de verdade quando há V2 (+8 a +17 no P-IMG); sem vazamento, o ganho
+   de cerca de 2 pontos não é significativo (seção 13.8).
 5. Sem vazamento, o resultado depende muito de quais pacientes caíram em cada etapa; com vazamento,
    o resultado parece estável e preciso.
+6. O overfitting só aparece na validação por paciente (distância de ~22 pontos); na validação por
+   imagem, o vazamento o esconde (seção 13.9).
 
 ## 14. Limitações e pontos em aberto
 
 - Poucos pacientes por classe: F tem 1 paciente no meta-treino, e várias classes têm 2 na
   meta-validação e no meta-teste. O resultado sem vazamento depende muito do sorteio, o que as 5
   sementes tentam cobrir.
+- O teste estatístico usa 5 sementes, que sorteiam sempre entre os mesmos 70 pacientes; os 9 de PT e
+  PC estão no meta-teste de todas. Elas não são totalmente independentes, e a conclusão vale para o BreakHis, não para outras bases.
 - A unidade de paciente (D21) é uma inferência sobre as letras do identificador. Também não dá para
   garantir que registros diferentes sejam pessoas diferentes.
-- A paciência 10 do artigo pode ter parado cedo 5 treinos da divisão por paciente que ainda estavam
-  se recuperando na meta-validação. Uma análise de sensibilidade com paciência maior está em
-  discussão.
-- A separação entre V1 e V2 por subtração não funciona (P7, seção 10.9).
+- A paciência 10 do artigo para cedo em parte dos treinos da divisão por paciente: em média, a HM da
+  meta-validação fica 1,7 ponto abaixo da melhor das 80 épocas, contra 0,4 na divisão por imagem
+  (seção 13.9). Parte disso é ruído, porque a melhor época é o máximo de uma curva que oscila. O
+  efeito no meta-teste não foi medido (D60).
+- O trabalho mede o vazamento total, e não a parcela de cada fonte (D61, seção 10.9).
+- No P-PAC, os exemplos de cada classe no support vêm quase sempre de um único paciente (em 100% dos
+  casos com k = 1 e 5 e em 99% com k = 10), contra 3,5 a 5,1 pacientes em média no P-IMG com k = 5 e 10.
+  Com esses k, parte da diferença entre protocolos pode vir da falta de variedade, e não do vazamento.
+  Com k = 1 isso não ocorre, e a diferença já é de 25,8 pontos (`meta`).
+- Os papéis seen e unseen das classes são fixos (seção 2.4). A AUC unseen do meta-teste vale para PT e
+  PC; outras combinações de classes não foram testadas.
 - A entrada em 700×456 e o uso de fp32 desviam do artigo; os números não se comparam diretamente
   aos da MetaChest, que é outra base. Os micro-lotes mudam levemente o comportamento da BatchNorm.
 - 1.000 episódios por combinação, contra 10.000 no artigo. No piloto (semente 0, 40×), eles
   cobriram todas as imagens do meta-teste; nas outras rodadas isso não foi conferido.
+- O teste com rótulos sorteados por paciente, como em Bussola et al. (2021), não foi feito; o que
+  existe embaralha os rótulos do query (seção 12).
 - A contraprova com o scikit-learn foi feita só na semente 0 a 40×, e se ela entra no método ainda
   está em decisão.
+
+### 14.1 Trabalhos futuros
+
+- **Quantificar V1 e V2 em separado**, com episódios em que só a sobreposição de pacientes muda: o mesmo
+  número de pacientes no support e 0%, 50% ou 100% do query com paciente repetido. Os backbones já
+  treinados podem ser reaproveitados; são necessários episódios e avaliação novos. Os poucos pacientes
+  de algumas classes limitam o desenho.
+- **Variar o número de pacientes no support** sem vazamento, para saber se mais pacientes, e não só mais
+  imagens, melhoram o P-PAC. Exige uma base com mais pacientes por classe.

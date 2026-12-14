@@ -2,7 +2,7 @@
 
 > Documento-base do projeto. Reúne o que foi alinhado com o orientador, o que foi
 > analisado no artigo e no código de referência, e todas as decisões tomadas até
-> 05/10/2026. Status de cada decisão: **[DECIDIDO]**, **[PADRÃO]** (valor
+> 13/12/2026. Status de cada decisão: **[DECIDIDO]**, **[PADRÃO]** (valor
 > recomendado, mudar só com motivo) ou **[PENDENTE]**.
 
 - **Aluno:** João Gabriel Santos Nunes
@@ -256,9 +256,9 @@ seen com 20% dos pacientes por etapa, mínimo de 2):
 | # | Tema | Decisão | Status |
 |---|---|---|---|
 | D1 | Base | BreakHis, 8 subtipos, 4 magnificações tratadas **separadamente** | [DECIDIDO] |
-| D2 | Papéis das classes | Seen = **DC, F, MC, TA**; unseen na meta-validação = **A, LC**; unseen no meta-teste = **PT, PC** | [DECIDIDO] |
+| D2 | Papéis das classes | Seen = **DC, F, MC, TA**; unseen na meta-validação = **A, LC**; unseen no meta-teste = **PT, PC**. Critérios no METODO.md, seção 2.4: um benigno e um maligno novos por etapa; seen com pacientes suficientes para as três etapas | [DECIDIDO] |
 | D3 | Eixo principal | Separação **por imagem × por paciente**, aplicada nos **dois níveis** (entre etapas e dentro do episódio) | [DECIDIDO] |
-| D4 | Métrica principal | AUC-ROC seen, AUC-ROC unseen e HM (como no artigo), com IC de 95% | [DECIDIDO] |
+| D4 | Métrica principal | AUC-ROC seen, AUC-ROC unseen e HM (como no artigo). Tabelas com média ± desvio entre sementes (P6); IC de 95% da diferença entre protocolos pelo teste t (D59) | [DECIDIDO] |
 | D5 | Métrica complementar | **Acurácia balanceada por paciente** (seção 8.2) | [DECIDIDO] |
 | D6 | Backbone | **MobileNetV3-Small-0.75**, pré-treino ImageNet-1K (`timm`: `tf_mobilenetv3_small_075.in1k`, o mesmo do `meta-cxr`) | [DECIDIDO] |
 | D7 | Método | **BatchBased** (padrão e melhor resultado do artigo). ProtoNet-ML fora do escopo (trabalho futuro) | [DECIDIDO] |
@@ -267,11 +267,11 @@ seen com 20% dos pacientes por etapa, mínimo de 2):
 | D10 | lr da cabeça na adaptação | **0,005** (valor do código e da Tabela 9; a Tabela 3 diz 0,05, provável erro de digitação) | [DECIDIDO] |
 | D11 | Formato dos episódios | 3-way com 1 unseen (padrão do artigo): 2 seen + 1 unseen | [PADRÃO] |
 | D12 | Episódios | 100 na meta-validação (por época) e 1.000 no meta-teste | [PADRÃO] |
-| D13 | Sementes | 3 a 5 **divisões de pacientes** diferentes (a semente controla split, pré-treino e episódios) | [PADRÃO] |
-| D14 | Protocolo P-MIX | Incluir (custo baixo, decompõe o vazamento) | [PADRÃO] |
+| D13 | Sementes | 5 **divisões de pacientes** diferentes: 0, 10, 42, 109 e 2026 (a semente controla split, pré-treino e episódios) | [DECIDIDO] |
+| D14 | Protocolo P-MIX | Incluir (custo baixo, mostra o efeito do V1; a decomposição V1/V2 por subtração não vale, D61) | [DECIDIDO] |
 | D15 | Resolução | **Resolução nativa 700×456**, sem redimensionar (D35); normalização do `pretrained_cfg` do modelo (média 0,5 e desvio 0,5 no `tf_mobilenetv3_small_075`) | [PADRÃO] |
 | D16 | Data augmentation | **Desligada** (padrão do código original) | [PADRÃO] |
-| D17 | Magnificações misturadas | Só como extra opcional (expõe o vazamento V3) | [PADRÃO] |
+| D17 | Magnificações misturadas | Só como extra opcional (expõe o vazamento V3); não executado | [PADRÃO] |
 | D18 | Hardware e precisão | Sem GPU NVIDIA: macOS (M1, MPS) e Windows (AMD RX 7600, ROCm ou DirectML). Dispositivo escolhido em `src/device.py` (cuda/ROCm → mps → directml → cpu), precisão **fp32** (bf16 só como opção em CUDA) | [DECIDIDO] |
 | D19 | Paciente 14-13412 (mesmas imagens em DC e LC) | Imagens mantidas **só em LC** (seção 4.2-A) | [DECIDIDO] |
 | D20 | Imagens repetidas | Deduplicar, mantendo a de menor `seq`; repetidas entre benigno e maligno sairiam das duas classes (nenhuma encontrada) | [DECIDIDO] |
@@ -306,13 +306,16 @@ seen com 20% dos pacientes por etapa, mínimo de 2):
 | D49 | Lote final do meta-treino | O lote incompleto do fim de cada época é usado (como o `DataLoader` padrão); a perda é ponderada pelo tamanho real | [DECIDIDO] |
 | D50 | Treino interrompido | Sem retomada: a rodada roda de novo. O `config.json` só ganha o campo `fim` ao terminar, e o `run_grid` pula só rodadas completas | [DECIDIDO] |
 | D51 | Registro da mval por época | Todas as médias das 100 tarefas: HM, AUC seen/unseen, acc_img, acc_bal_pac, frac_V1/V2 (mostra como o vazamento guia o early stopping no P-IMG) | [DECIDIDO] |
-| D52 | Testes lentos | Testes que treinam a rede levam `@pytest.mark.slow` e ficam fora do `pytest` padrão; rodam com `pytest -m slow` (ou `-m ""` para todos) antes de commitar mudanças em `cache`, `model`, `adapt` ou `train` e antes de toda PR | [DECIDIDO] |
-| D53 | Ambiente do Windows (RX 7600) | PyTorch-ROCm do índice estável da AMD: `torch 2.13.0+rocm10.1.0` + `torchvision 0.28.0` (`device-gfx1102`), rodado com `UV_NO_SYNC=1`. O MIOpen dessa versão falha ao compilar a BatchNorm, e o `get_device()` o desliga quando o PyTorch é ROCm. Lote 16 a 700×456: 0,21 s por passo (M1: 0,56 s); lote 64 não cabe no limite de 75% | [DECIDIDO] |
+| D52 | Testes lentos | Testes que treinam a rede levam `@pytest.mark.slow` e ficam fora do `pytest` padrão; rodam com `pytest -m slow` (ou `-m ""` para todos) antes de commitar mudanças em `cache`, `model`, `adapt`, `train` ou `evaluate` e antes de toda PR | [DECIDIDO] |
+| D53 | Ambiente do Windows (RX 7600) | PyTorch-ROCm do índice estável da AMD: `torch 2.13.0+rocm10.1.0` + `torchvision 0.28.0` (`device-gfx1102`), rodado com `UV_NO_SYNC=1`. O MIOpen dessa versão falha ao compilar a BatchNorm, e o `get_device()` o desliga quando o PyTorch é ROCm. Lote 16 a 700×456: 0,21 s por passo (M1: 0,56 s); lote 64 não cabe no limite de 75%. A grade rodou com essa versão; a rodada das curvas (D58), com `torch 2.13.0+rocm10.2.0` | [DECIDIDO] |
 | D54 | Backbone do ImageNet no mtst | Os três protocolos são avaliados também com o backbone só do ImageNet (coluna `backbone` = `meta` ou `imagenet`), com os mesmos episódios e a mesma cabeça inicial. Sem meta-treino não há V2 (`frac_V2` = 0), então a diferença entre protocolos com esse backbone isola o efeito do V1 | [DECIDIDO] |
 | D55 | Auditoria dos episódios | Pacientes de cada papel (support/query) em cada episódio, por classe e com o número de imagens, em `.csv.gz` (uma vez por episódio: não depende do backbone) | [DECIDIDO] |
 | D56 | Configuração da avaliação | `config.json` próprio da avaliação (commit, dispositivo, constantes da adaptação e melhor época/HM de cada treino) | [DECIDIDO] |
 | D57 | Execuções pesadas | Testes lentos, treinos e avaliações rodam no Windows (RX 7600) via `ssh win`, a partir da sessão do Mac, **só com autorização explícita do aluno** a cada vez | [DECIDIDO] |
-| D58 | Curva de overfitting (pedido do orientador) | Rodada de diagnóstico separada da grade: os 40 treinos com **80 épocas fixas, sem early stopping** (`scripts/run_curvas.py` → `results/train_curvas/`), sem avaliação no mtst. Cada época grava `auc_mtrn` e `auc_mval_seen` (AUC micro da cabeça de 4 saídas nas imagens do mtrn e nas seen da mval: mesma métrica nos dois conjuntos). Com early stopping a curva acabaria cedo (divisão por paciente: melhor época mediana 1). 80 cobre a época mais tardia escolhida na grade (63) e o treino mais longo (73), a ~18 h contra ~30 h com 150. O método continua com paciência 10 e até 150 épocas, e os resultados do mtst continuam os da grade. A mesma curva mostra qual época cada paciência escolheria (P9) | [DECIDIDO] |
+| D58 | Curva de overfitting (pedido do orientador) | Rodada de diagnóstico separada da grade: os 40 treinos com **80 épocas fixas, sem early stopping** (`scripts/run_curvas.py` → `results/train_curvas/`), sem avaliação no mtst. Cada época grava `auc_mtrn` e `auc_mval_seen` (AUC micro da cabeça de 4 saídas nas imagens do mtrn e nas seen da mval: mesma métrica nos dois conjuntos). Com early stopping a curva acabaria cedo (divisão por paciente: melhor época mediana 1). 80 cobre a época mais tardia escolhida na grade (63) e o treino mais longo (73), a ~18 h estimadas contra ~30 h com 150. **Concluída em 08/12/2026:** 40 treinos na RX 7600, 15,6 h (resultados no METODO.md, seção 13.9). O método continua com paciência 10 e até 150 épocas, e os resultados do mtst continuam os da grade. A mesma curva mostra qual época cada paciência escolheria (P9) | [DECIDIDO] |
+| D59 | Teste estatístico (pedido do orientador) | **t pareado por semente** (n = 5, HM média das 4 magnificações), bilateral, 5%, com **Holm** dentro de cada pergunta: P-IMG − P-PAC (2 backbones × 3 k) e meta − imagenet (P-IMG e P-PAC × 3 k). O modelo misto saiu de análise principal: com intercepto aleatório só, subestima a incerteza (a diferença varia entre sementes); com a inclinação por semente, o ajuste é instável com 5 sementes. `scripts/teste_estatistico.py`; METODO.md, seções 10.10 e 13.8. A validar com o orientador | [DECIDIDO] |
+| D60 | Paciência do early stopping (P9) | **Mantida em 10, por ser o método do artigo.** Verificada depois da grade com os 40 treinos de 80 épocas sem early stopping (D58): a melhor época das 80 daria, na HM da mval, só 0,4 ponto a mais na divisão por imagem e 1,7 na divisão por paciente, em média. O efeito no mtst não foi medido | [DECIDIDO] |
+| D61 | Separação de V1 e V2 (P7) | **Não estimar a parcela de cada fonte.** Os protocolos mudam ao mesmo tempo o V1, o V2 e a variedade de pacientes no support. Fica como resultado o Δ_total, e como evidência de que as duas fontes importam: P-MIX − P-PAC com k = 1 e meta − imagenet no P-IMG × P-PAC. A separação e a variedade do support entram como limitações, e o experimento com sobreposição controlada, como trabalho futuro | [DECIDIDO] |
 
 ---
 
@@ -334,24 +337,21 @@ stopping com o meta-teste.
 | Protocolo | Entre etapas (V2) | Dentro do episódio (V1) | Papel |
 |---|---|---|---|
 | **P-IMG** | Por imagem | Por imagem | Como o artigo base faz (com vazamento) |
-| **P-MIX** | Por paciente | Por imagem | Isola o efeito de V1 |
+| **P-MIX** | Por paciente | Por imagem | Só V1, mas em maior quantidade que no P-IMG |
 | **P-PAC** | Por paciente | Por paciente | Cenário realista, sem vazamento |
 
 **Quantificação:**
 
 - Vazamento total: `Δ_total = M(P-IMG) − M(P-PAC)`
-- Parcela de V2: `Δ_V2 ≈ M(P-IMG) − M(P-MIX)`
-- Parcela de V1: `Δ_V1 ≈ M(P-MIX) − M(P-PAC)`
+- Parcelas de V1 e V2: não são estimadas (D61; a subtração prevista no início está abaixo)
 - Também reportar o Δ relativo: `Δ / M(P-PAC) × 100%`.
 
-> **Correção após o piloto (P7, pendente):** a decomposição `Δ_V2 ≈ P-IMG − P-MIX` e
+> **Correção após o piloto (P7, resolvida pela D61):** a decomposição `Δ_V2 ≈ P-IMG − P-MIX` e
 > `Δ_V1 ≈ P-MIX − P-PAC` supõe que P-IMG e P-MIX tenham o mesmo V1, o que **não**
 > acontece: a divisão por paciente concentra poucos pacientes por classe na etapa, e o
 > P-MIX tem **mais** V1 que o P-IMG (frac_V1 de 0,42 a 0,93 contra 0,22 a 0,76 no
-> piloto). Com o backbone só ImageNet, o "Δ_V2" chega a sair negativo (−6 a −9). Proposta
-> para a Etapa 9: medir o **V2** pela comparação entre backbones no mesmo protocolo
-> (meta × ImageNet, D54) e o **V1** controlando o frac_V1 episódio a episódio (por
-> exemplo, regressão da HM sobre frac_V1 e protocolo). O Δ_total continua válido.
+> piloto). Com o backbone só ImageNet, o "Δ_V2" chega a sair negativo (−6 a −9). Por isso
+> as parcelas não são reportadas. O Δ_total continua válido.
 
 ### 6.3 Como cada protocolo monta os dados
 
@@ -387,8 +387,8 @@ nova sobre o backbone congelado; o query mede AUC seen, AUC unseen e HM.
 
 **k-shots avaliados: {1, 5, 10} (D27).** No protocolo por paciente, cada classe do
 episódio precisa de pacientes que somem k imagens no support e de **outros** pacientes
-que somem k_tst = 10 no query. As classes TA, MC e adenose têm apenas 2 pacientes em
-mval ou mtst (D23), com 12 a 20 imagens por paciente em algumas magnificações. A
+que somem k_tst = 10 no query. As classes TA, MC, F e adenose têm apenas 2 pacientes em
+mval ou mtst (D23), alguns com 12 a 20 imagens numa magnificação. A
 viabilidade foi verificada sobre as divisões reais (5 sementes × 4 magnificações ×
 mval/mtst = 40 combinações), testando todas as ordens possíveis de sorteio dos pacientes:
 
@@ -412,9 +412,9 @@ vazamento é limitado pela própria base, algo que a avaliação por imagem esco
 protocolos; muda apenas de onde vêm as imagens (divisão por imagem ou por paciente,
 sorteio dentro do episódio por imagem ou por paciente). Assim, a diferença entre
 protocolos não se mistura com a variação de "quais classes caíram" (combinações como
-MC × TA tendem a ser mais difíceis que DC × F), e a diferença pode ser testada por
-episódio (teste pareado, ex.: Wilcoxon). É o equivalente a comparar dois modelos nos
-mesmos folds de uma validação cruzada.
+MC × TA tendem a ser mais difíceis que DC × F). É o equivalente a comparar dois modelos nos
+mesmos folds de uma validação cruzada. O teste estatístico, porém, é feito por **semente**, e não
+por episódio, porque os episódios repetem os mesmos pacientes (D59).
 
 **Meta-validação com tarefas fixas (D30).** O early stopping compara a HM média da
 meta-validação entre épocas. Com tarefas sorteadas de novo a cada época (como no
@@ -460,6 +460,7 @@ tem vazamento e pode favorecer épocas mais tardias.
 - Protocolo: P-IMG, P-MIX, P-PAC.
 - Magnificação: 40×, 100×, 200×, 400× (cada uma é um experimento independente).
 - k-shot: {1, 5, 10} (D27; k = 15 e 20 excluídos por inviabilidade, seção 6.4).
+- Backbone avaliado no meta-teste: `meta` e `imagenet` (D54).
 
 **Fixos:** BatchBased, MobileNetV3-Small-0.75, 3-way com 1 unseen, resolução nativa 700×456 (seção 9.6), sem
 augmentation e hiperparâmetros da seção 9.
@@ -470,10 +471,11 @@ todos os k-shots com ele. O P-MIX compartilha o backbone do P-PAC (mesma divisã
 entre etapas). Portanto:
 
 - pré-treinos = 4 magnificações × 2 divisões (por imagem, por paciente) × S sementes
-  → com S = 5, são **40 pré-treinos** (cerca de 650 a 700 imagens de meta-treino cada a 40×: ~50% das ~1.350 imagens seen, porque o mínimo de 2 pacientes em mval/mtst pesa nas classes pequenas;
-  devem levar minutos com a MobileNet);
+  → com S = 5, são **40 pré-treinos** (629 a 702 imagens de meta-treino cada a 40×: ~50% das ~1.350 imagens seen, porque o mínimo de 2 pacientes em mval/mtst pesa nas classes pequenas);
 - avaliações = 4 magnificações × 3 protocolos × 3 k-shots × S sementes × 1.000 episódios
-  (com S = 5, 180.000 episódios, cada um uma cabeça linear sobre embeddings).
+  (com S = 5, 180.000 episódios), cada um avaliado com os 2 backbones → **360.000 linhas**, cada
+  uma com uma cabeça linear sobre embeddings;
+- tempo real da grade: 11,1 h na RX 7600.
 
 **Atalho de implementação (exato):** na adaptação, o backbone fica congelado e em
 modo `eval`, e não há augmentation. Então o embedding de cada imagem é sempre o
@@ -495,9 +497,10 @@ precisam ser recalculados a cada época, porque o backbone muda.
   `average='micro'`).
 - **AUC unseen:** a mesma coisa para as classes unseen.
 - **HM** = 2 · seen · unseen / (seen + unseen).
-- Nota final = média sobre os episódios, com **IC de 95% = 1,96 · desvio / √N**
-  (`compute_mean_ci` do código original). Entre sementes: média das sementes e IC
-  por bootstrap (`agregate_run_df_aux` do original) ou desvio padrão.
+- Nota final = média sobre os episódios de cada rodada e depois **média ± desvio padrão entre as
+  5 sementes** (P6). O IC por episódio do código original (1,96 · desvio / √N) não é usado: os
+  episódios repetem os mesmos pacientes e o intervalo sairia estreito demais. O IC de 95% é
+  reportado para a diferença entre protocolos, com a semente como unidade (D59).
 
 ### 8.2 Acurácia balanceada por paciente (complementar)
 
@@ -507,7 +510,7 @@ Calculada em cada episódio, sobre as imagens do query:
 2. Para cada **paciente** p no query: `acc_p` = fração das imagens dele classificadas corretamente.
 3. Para cada **classe** c: `acc_c` = média de `acc_p` entre os pacientes da classe c.
 4. Episódio: `acc_bal_pac` = média de `acc_c` entre as classes do episódio.
-5. Nota final: média entre episódios (com IC).
+5. Nota final: agregada como na seção 8.1.
 
 Cada paciente pesa igual dentro da sua classe, e cada classe pesa igual no total.
 Corrige o desequilíbrio de imagens por paciente **e** de pacientes por classe.
@@ -538,9 +541,11 @@ Arquivos em `results/` (D33), sem MLflow: são poucos treinos e o pandas basta.
 | Auditoria | `results/mtst/{mag}_seed{S}_pacientes.csv.gz` | paciente × papel (support/query) em cada episódio (D55) |
 | Configuração da avaliação | `results/mtst/{mag}_seed{S}_config.json` | commit, dispositivo, constantes e melhor época/HM de cada backbone; `fim` marca a rodada completa (D56) |
 | Embeddings | `results/embeddings/{mag}_{backbone}_{divisao}_seed{S}.npz` | imagem do mtst (vetor de 1.024 + caminho), para a contraprova e a auditoria (D47) |
+| Curvas de overfitting | `results/train_curvas/{mag}_{divisao}_seed{S}/epocas.csv` | época, com `auc_mtrn` e `auc_mval_seen` (D58) |
+| Teste estatístico | `results/estatistica/testes.csv` e `hm_por_semente_jamovi.csv` | comparação testada; semente (D59) |
 
 A mval é guardada só agregada por época (diagnóstico do treino); o mtst, por episódio,
-porque dele saem a nota final, os ICs e o teste pareado. Colunas da avaliação:
+porque dele saem a nota final e as médias por semente do teste estatístico. Colunas da avaliação:
 `magnificacao, protocolo, semente, k_shot, episodio, classes_seen, classes_unseen,
 auc_seen, auc_unseen, hm, acc_img, acc_bal_pac, frac_V1, frac_V2`,
 mais a AUC por classe. Guardar também os IDs dos pacientes do support e do query
@@ -553,7 +558,7 @@ de cada episódio (arquivo à parte), para auditoria.
 ### 9.1 Estrutura
 
 ```
-imagem 384×384×3 → backbone f_φ (timm tf_mobilenetv3_small_075.in1k, num_classes=0)
+imagem 700×456×3 → backbone f_φ (timm tf_mobilenetv3_small_075.in1k, num_classes=0)
                  → embedding de 1024 dimensões (`backbone.head_hidden_size`; cuidado:
                    no timm, `num_features` = 432 é a saída antes da camada conv_head)
                  → cabeça g_ϕ = nn.Linear(D, n_classes)
@@ -655,7 +660,7 @@ passo sobe para 78 s. Daí a D42 (limite de memória) e a D43 (micro-lotes).
    modo, é outra base). O próprio artigo mostra que resoluções maiores ajudam pouco e
    custam muito; aqui a escolha é pela fidelidade ao tecido, não pelo ganho esperado.
 2. **Custo:** 2,2× mais pixels; tempo por época cerca de 2× e cache de ~1,9 GB por
-   magnificação. Estimativa: ~45 s a 1 min por época, ~1 a 1,5 dia para os 40 treinos.
+   magnificação. Medido na RX 7600: 16 a 18 s por época; grade completa (treinos e avaliações) em 11,1 h.
 3. **Escala diferente do pré-treino:** os pesos do ImageNet foram aprendidos em fotos de
    224×224, com objetos numa escala muito maior que a de células a 700×456. As
    convoluções funcionam em qualquer tamanho, mas as features pré-treinadas podem
@@ -677,10 +682,10 @@ passo sobe para 78 s. Daí a D42 (limite de memória) e a D43 (micro-lotes).
 | P3 | ~~k-shots viáveis~~ | Resolvida: D27 | — |
 | P4 | ~~Tamanho do query~~ | Resolvida: D28 | — |
 | P5 | ~~Anomalias nos IDs de paciente~~ | Resolvida: D19 a D22 (seção 4.2) | — |
-| P6 | Agregação entre sementes | Escolher a forma de IC entre sementes | Média ± desvio padrão das sementes, mais o IC dos episódios |
-| P7 | Decomposição V1/V2 | A subtração P-IMG − P-MIX não isola o V2 (seção 6.2, correção após o piloto). Decidir na Etapa 9 | V2 por meta × ImageNet; V1 controlando frac_V1 |
-| P8 | Teste estatístico (pedido do orientador) | Unidade independente = **semente** (5): episódios reaproveitam pacientes, e as 4 magnificações de uma semente têm os mesmos pacientes no mtst (D24). Wilcoxon, sinal e permutação ficam de fora: com 5 pares, o menor p possível é 0,0625. Opções explicadas no vault (`conceitos/testes-estatisticos.md`) | Modelo linear misto `HM ~ protocolo × k × backbone + magnificação + (1 \| semente/magnificação)` (jamovi/GAMLj, com contraprova no `statsmodels`), contrastes com Holm; t pareado por semente como conferência; reportar d_z, IC e "20 de 20 rodadas" |
-| P9 | Paciência do early stopping | 5 treinos por paciente pararam com a mval ainda subindo. Responder com as curvas da D58 | Manter a paciência 10 do artigo se as curvas não mostrarem ganho depois da parada |
+| P6 | ~~Agregação entre sementes~~ | Resolvida: média ± desvio padrão entre as 5 sementes; IC de 95% só para as diferenças testadas (D59) | — |
+| P7 | ~~Decomposição V1/V2~~ | Resolvida: D61 (limitação e trabalho futuro) | — |
+| P8 | ~~Teste estatístico (pedido do orientador)~~ | Resolvida: D59 | — |
+| P9 | ~~Paciência do early stopping~~ | Resolvida: D60 | — |
 
 ---
 
@@ -741,7 +746,7 @@ Em quatro passos, com revisão entre eles (D40):
 - **5a** `src/cache.py`: gera `data/cache/{mag}.npz` uma vez (D35, D36) e carrega.
 - **5b** `src/model.py` (backbone, normalização, embeddings) e `src/adapt.py` (cabeça
   nova por episódio, D37, e todas as métricas da seção 8).
-- **5c** `src/train.py`: `treina(seed, mag, divisao, micro_batch_size=16, max_memory_usage=0.75, allow_swap=False)`;
+- **5c** `src/train.py`: `treina(seed, mag, divisao, ...)`;
   meta-treino em micro-lotes configuráveis (D43) + época 0, que concorre no early stopping (D38, D48) + mval com as 100 tarefas fixas +
   early stopping → `best_model.pt`, `epocas.csv`, `config.json` (D41). Nunca lê o mtst.
 - **5d** `src/evaluate.py`: embeddings do mtst com os dois backbones da rodada e
@@ -752,7 +757,7 @@ Em quatro passos, com revisão entre eles (D40):
   rodada completa da semente 0 a 40× em 39 min (resultados na seção 16).
 
 ### Etapa 6: Contraprova com scikit-learn
-- `notebooks/03_contraprova.ipynb`: com os mesmos embeddings e episódios, treinar
+- `notebooks/03_contraprova.ipynb` (branch `contraprova`, fora da `main`): com os mesmos embeddings e episódios, treinar
   `LogisticRegression` (one-vs-rest) do scikit-learn e comparar a AUC com a cabeça
   em PyTorch.
 - **Pronto quando:** as AUCs médias ficam próximas (diferença de poucos décimos) e
@@ -777,14 +782,15 @@ Em quatro passos, com revisão entre eles (D40):
   nenhum vazamento no P-PAC. Análise em `notebooks/04_resultados.ipynb`.
 
 ### Etapa 9: Análise
-- `notebooks/04_resultados.ipynb`: tabela central (linhas: magnificação × k; colunas:
-  HM em P-IMG, P-MIX e P-PAC, Δ_total, Δ_V1, Δ_V2, Δ%); gráfico HM × k-shot (uma
-  linha por protocolo, um painel por magnificação, no estilo da Fig. 6 do artigo);
-  a mesma análise com a acurácia balanceada por paciente; e a exposição × AUC no P-IMG.
+- `notebooks/04_resultados.ipynb`: HM em P-IMG, P-MIX e P-PAC por magnificação × k, Δ_total e
+  Δ%; gráfico HM × k-shot (uma linha por protocolo, um painel por magnificação, no estilo da
+  Fig. 6 do artigo); as outras métricas; HM por faixa de exposição (`frac_V1`); extremos; AUC por
+  classe; e meta − ImageNet. Δ_V1 e Δ_V2 ficaram de fora (D61).
 - **Pedidos do orientador (dez/2026):** (1) comparativo do backbone meta no P-IMG; a leitura
   "meta × ImageNet no P-IMG" já está no notebook (+16,7 / +11,6 / +7,9, ganho em 20 de 20
-  rodadas), falta o gráfico e confirmar a leitura; (2) teste estatístico (P8); (3) curva de
-  AUC mtrn × mval para conferir overfitting (D58).
+  rodadas), falta o gráfico e confirmar a leitura; (2) teste estatístico: **feito** (D59,
+  METODO.md 13.8), falta validar; (3) curva de AUC mtrn × mval para conferir overfitting:
+  **feita** (D58, METODO.md 13.9).
 
 ### Etapa 10: Escrita (em paralelo a partir da Etapa 5)
 - Metodologia (quando a Etapa 5 estabilizar) → resultados (Etapa 9) → introdução e
@@ -804,7 +810,10 @@ Em quatro passos, com revisão entre eles (D40):
 4. **Unicidade:** nenhuma imagem aparece em duas etapas, e nenhuma imagem está no
    support e no query do mesmo episódio.
 5. **Magnificação:** todas as imagens de um experimento são da magnificação dele.
-6. **Rótulos embaralhados:** com rótulos aleatórios, a AUC fica perto de 50.
+6. **Rótulos embaralhados:** com rótulos aleatórios, a AUC fica perto de 50. Feito em
+   `tests/test_adapt.py` e, com embeddings reais e os rótulos do query embaralhados no P-PAC, em
+   `tests/test_evaluate.py` (lento). A versão com rótulos sorteados **por paciente** nos três
+   protocolos, como em Bussola et al. (2021), não foi feita.
 7. **Overfit proposital:** com ~20 imagens, a perda do meta-treino vai a quase zero.
 8. **Reprodutibilidade:** a mesma semente gera exatamente as mesmas divisões e os mesmos
    episódios. O treino em MPS/DirectML não é determinístico bit a bit: entre execuções,
@@ -830,11 +839,12 @@ Em quatro passos, com revisão entre eles (D40):
 
 ## 14. Perguntas para levar ao orientador
 
-1. Validação do piloto (Etapa 7) antes de rodar a grade completa.
+1. Validação do piloto (Etapa 7): a grade completa já rodou (Etapa 8); levar os dois juntos.
 2. "Comparativo com backbone-meta para o P-IMG": é a diferença meta × ImageNet no P-IMG, ou
    outra comparação?
-3. Teste estatístico: validar a semente como unidade e o modelo misto como análise principal (P8).
-4. Paciência 10 depois de ver as curvas da D58 (P9).
+3. Teste estatístico: validar a semente como unidade e o t pareado com Holm como análise principal (D59).
+4. Informar: paciência 10 mantida, com as curvas da D58 como verificação (D60).
+5. Informar: a parcela de V1 e de V2 fica como limitação e trabalho futuro (D61).
 
 ---
 
@@ -856,7 +866,7 @@ Em quatro passos, com revisão entre eles (D40):
 
 ## 16. Resultados preliminares: piloto (semente 0, 40×)
 
-Rodada completa no Windows (RX 7600) em 21/10/2026, 39 min: treino `pac` com 35 épocas
+Rodada completa no Windows (RX 7600) em 21/10/2026, 39 min: treino `pac` com 34 épocas
 (melhor 24, HM da mval 58,9; época 0: 57,7), treino `img` com 45 épocas (melhor 35, HM
 da mval 95,1; época 0: 84,3) e avaliação com 18.000 episódios (~17 min). Imagens a 40×:
 mtrn 651, mval 619, mtst 605; os 1.000 episódios cobrem 100% do mtst. Auditoria: nenhum
@@ -873,7 +883,9 @@ paciente no support e no query no P-PAC.
 | | P-MIX | 77,4 | 92,6 | 96,2 | 0,42 → 0,93 | 0 |
 | | P-PAC | 56,9 | 58,1 | 58,0 | 0 | 0 |
 
-**Indícios** (uma semente e uma magnificação; a confirmar na grade):
+**Indícios** (uma semente e uma magnificação). Registro histórico: os valores finais são os da
+grade (METODO.md, seção 13), e o Wilcoxon por episódio do item 3 foi abandonado (D59). As
+leituras dos itens 2 e 4 foram revistas pela D61:
 
 1. **Vazamento total (meta):** Δ = P-IMG − P-PAC = 25,3 / 34,7 / 38,7 pontos de HM
    (+45% / +61% / +69% sobre o P-PAC) para k = 1 / 5 / 10.

@@ -300,3 +300,38 @@ Formato: data · o que rodou · resultado · decisão.
 - **Falta:** conferir as colunas novas e o tempo por época no primeiro treino; gráficos das
   curvas; implementar o teste estatístico (exportação para o jamovi + contraprova em Python);
   confirmar com o orientador o pedido do comparativo.
+
+## 08/12/2026 — Rodada das curvas concluída
+
+- **Problema:** o primeiro disparo rodou na CPU (~73 s por época): o `.venv` do Windows estava com o
+  PyTorch de CPU do lock. Causa não identificada. PyTorch ROCm reinstalado (`2.13.0+rocm10.2.0`) e
+  rodada refeita do zero.
+- **Rodou:** 40 treinos com 80 épocas na RX 7600, 15,6 h de treino (17 a 18 s por época). Um
+  desligamento do Windows interrompeu um treino, que foi refeito. O commit `c2eac82` entrou na `main`
+  (PR #5), ainda **sem os testes lentos**.
+
+## 13/12/2026 — Curvas, teste estatístico e revisão da documentação
+
+- **Curvas:** a rede decora o meta-treino nas duas divisões (AUC 100). Na validação, 77,6 por paciente
+  e 98,6 por imagem: o vazamento esconde o overfitting. Na semente 2026, o treino piora a HM por
+  paciente. A paciência 10 deixa 8 de 20 treinos por paciente na época 0.
+- **Decisão (D59):** t pareado por semente com Holm, no lugar do modelo misto sugerido em 07/12, que
+  subestimava a incerteza. `scripts/teste_estatistico.py`, com testes.
+- **Resultado:** P-IMG − P-PAC significativa nas 6 comparações (p ≤ 0,0015 com Holm). Meta − imagenet
+  significativa no P-IMG e não no P-PAC (p = 0,18 com Holm).
+- **Revisão:** `PROJETO.md`, `METODO.md`, `REUSO_CODIGO.md`, `CLAUDE.md` e README conferidos contra o
+  código, os `config.json` e os CSVs, e corrigidos.
+- **Correção da entrada de 16–17/11:** a sanidade 6 existe e passou (`tests/test_evaluate.py`, lento),
+  embaralhando os rótulos do query. O que não foi feito é a versão com rótulos sorteados por paciente.
+- **Decisão (D60):** paciência 10 mantida, por ser o método do artigo. As 80 épocas sem early stopping
+  mostraram ganho médio pequeno na mval (0,4 ponto por imagem; 1,7 por paciente).
+- **Falta:** validar com o orientador a D59 e o comparativo; rodar os testes lentos.
+
+## 14/12/2026 — V1 e V2 como limitação e motivo das classes
+
+- **Decisão (D61):** não estimar a parcela de V1 e de V2. Fica como limitação e trabalho futuro.
+- **Achado:** no P-PAC, o support de cada classe vem quase sempre de 1 paciente só; no P-IMG, de 3,5
+  (k = 5) a 5,1 (k = 10) em média. Com k = 5 e 10, parte do Δ_total pode ser falta de variedade. A frase
+  "o ganho com k vem do vazamento" foi retirada.
+- **Classes (D2):** o motivo da escolha (quantidade de pacientes e de imagens) não estava registrado.
+  Documentado no `METODO.md`, seção 2.4.
